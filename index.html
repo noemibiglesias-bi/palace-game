@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Private Palace Card Game</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root {
+    --felt: #165b33;
+    --felt-dark: #0e3f22;
+    --gold: #f4c430;
+    --card-w: 76px;
+    --card-h: 108px;
+  }
+  * { box-sizing: border-box; user-select: none; font-family: 'Segoe UI', system-ui, sans-serif; }
+  body {
+    margin: 0;
+    background: radial-gradient(circle at center, var(--felt) 0%, var(--felt-dark) 100%);
+    color: #fff;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px;
+  }
+
+  /* Lobby */
+  #lobby {
+    margin: auto;
+    background: rgba(0,0,0,0.55);
+    border: 2px solid var(--gold);
+    border-radius: 14px;
+    padding: 28px;
+    max-width: 420px;
+    width: 100%;
+    text-align: center;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.5);
+  }
+  h1 { margin: 0 0 8px; color: var(--gold); letter-spacing: 1px; }
+  p.sub { font-size: 0.9rem; color: #d8e8dc; margin-bottom: 20px; }
+  button {
+    background: var(--gold);
+    color: #111;
+    border: none;
+    padding: 10px 18px;
+    font-weight: 700;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.95rem;
+    transition: transform 0.1s, opacity 0.2s;
+  }
+  button:hover:not(:disabled) { transform: translateY(-1px); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.secondary { background: #e74c3c; color: #fff; }
+  input {
+    padding: 10px;
+    border-radius: 8px;
+    border: none;
+    width: 65%;
+    font-size: 0.95rem;
+    text-align: center;
+    margin-right: 6px;
+  }
+  .divider { margin: 18px 0; border-top: 1px solid rgba(255,255,255,0.2); }
+  #room-display {
+    background: rgba(255,255,255,0.12);
+    padding: 10px;
+    border-radius: 8px;
+    margin-top: 12px;
+    font-family: monospace;
+    font-size: 1.05rem;
+    word-break: break-all;
+  }
+
+  /* Game Board */
+  #game { display: none; width: 100%; max-width: 960px; flex: 1; flex-direction: column; justify-content: space-between; }
+  .zone { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .zone-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px; color: #b7d7c2; }
+  .row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; min-height: var(--card-h); }
+
+  /* Cards */
+  .card {
+    width: var(--card-w);
+    height: var(--card-h);
+    border-radius: 8px;
+    background: #fff;
+    color: #111;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 6px 8px;
+    font-weight: 800;
+    font-size: 1.15rem;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.45);
+    position: relative;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s;
+  }
+  .card.red { color: #d62828; }
+  .card.selected {
+    transform: translateY(-14px);
+    box-shadow: 0 0 0 3px var(--gold), 0 10px 18px rgba(0,0,0,0.6);
+  }
+  .card.back {
+    background: repeating-linear-gradient(45deg, #1b4965, #1b4965 8px, #2c6e91 8px, #2c6e91 16px);
+    border: 3px solid #fff;
+    color: transparent;
+  }
+  .card.disabled { cursor: default; }
+  .card .center-suit { font-size: 1.8rem; align-self: center; }
+  .card .bot { align-self: flex-end; transform: rotate(180deg); }
+  .card .badge {
+    position: absolute; bottom: -8px; left: 50%; transform: translateX(-50%);
+    background: #111; color: var(--gold); font-size: 0.65rem; padding: 1px 6px; border-radius: 4px;
+  }
+
+  /* Palace Slot Stacking */
+  .palace-slot { position: relative; width: var(--card-w); height: var(--card-h); }
+  .palace-slot .top-card { position: absolute; top: -8px; left: 4px; z-index: 2; }
+
+  /* Center Table */
+  #center-area {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 32px;
+    background: rgba(0,0,0,0.25);
+    padding: 14px 24px;
+    border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.15);
+  }
+  .pile-box { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .empty-slot {
+    width: var(--card-w); height: var(--card-h);
+    border: 2px dashed rgba(255,255,255,0.35);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.75rem; color: rgba(255,255,255,0.6); text-align: center; padding: 4px;
+  }
+
+  /* Status & Controls */
+  #status-bar {
+    background: rgba(0,0,0,0.6);
+    border: 1px solid var(--gold);
+    padding: 8px 18px;
+    border-radius: 99px;
+    font-weight: 600;
+    text-align: center;
+    color: var(--gold);
+  }
+  #controls { display: flex; gap: 10px; justify-content: center; margin-top: 6px; }
+</style>
+</head>
+<body>
+
+  <!-- LOBBY SCREEN -->
+  <div id="lobby">
+    <h1>PALACE</h1>
+    <p class="sub">Private Peer-to-Peer Room • Custom Rules</p>
+    <button id="btn-host">Create Private Room (Host)</button>
+    <div id="host-info" style="display:none;">
+      <div id="room-display">Generating ID...</div>
+      <p style="font-size:0.82rem; color:#ccc;">Share this exact code with your friend. Waiting for opponent...</p>
+    </div>
+    <div class="divider">OR</div>
+    <div>
+      <input type="text" id="join-id" placeholder="Paste Host Room ID" />
+      <button id="btn-join">Join</button>
+    </div>
+    <p id="lobby-msg" style="color:#ff8080; font-size:0.85rem; margin-top:10px;"></p>
+  </div>
+
+  <!-- GAME TABLE -->
+  <div id="game">
+    <!-- Opponent Zone -->
+    <div class="zone">
+      <div class="zone-label">Opponent Hand (<span id="opp-hand-count">0</span>)</div>
+      <div class="row" id="opp-hand"></div>
+      <div class="zone-label">Opponent Palace (Hidden to You)</div>
+      <div class="row" id="opp-palace"></div>
+    </div>
+
+    <!-- Center Pile & Deck -->
+    <div style="display:flex; flex-direction:column; align-items:center; gap:10px;">
+      <div id="status-bar">Connecting...</div>
+      <div id="center-area">
+        <div class="pile-box">
+          <div id="deck-visual" class="card back disabled"></div>
+          <span class="zone-label">Deck: <span id="deck-count">0</span></span>
+        </div>
+        <div class="pile-box">
+          <div id="table-pile"></div>
+          <span class="zone-label">Table Pile (<span id="pile-count">0</span>)</span>
+        </div>
+        <div class="pile-box">
+          <div class="empty-slot" id="burn-visual">Burned: 0</div>
+          <span class="zone-label">Discarded</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Player Zone -->
+    <div class="zone">
+      <div class="zone-label">Your Palace (Top 3 Face-Up • Bottom 3 Blind)</div>
+      <div class="row" id="my-palace"></div>
+      <div class="zone-label">Your Active Hand</div>
+      <div class="row" id="my-hand"></div>
+      <div id="controls">
+        <button id="btn-confirm-setup" style="display:none;">Lock In 3 Palace Cards</button>
+        <button id="btn-play" style="display:none;">Play Selected</button>
+        <button id="btn-take" class="secondary" style="display:none;">Take Table Pile</button>
+        <button id="btn-restart" style="display:none;">Play Again</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/**
+ * CARD & RULE CONSTANTS
+ * Rule 7: 3 is lowest (val 3), Ace is highest (val 14).
+ * Special cards: 2 (Reset), 7 (Next card <= 7), 10 (Burn pile).
+ */
+const SUITS = ['♠', '♥', '♦', '♣'];
+const RANKS = [
+  { label: '3', val: 3 }, { label: '4', val: 4 }, { label: '5', val: 5 },
+  { label: '6', val: 6 }, { label: '7', val: 7 }, { label: '8', val: 8 },
+  { label: '9', val: 9 }, { label: '10', val: 10 }, { label: 'J', val: 11 },
+  { label: 'Q', val: 12 }, { label: 'K', val: 13 }, { label: 'A', val: 14 },
+  { label: '2', val: 2 }
+];
+
+let peer = null;
+let conn = null;
+let isHost = false;
+let myId = null; // 0 for host, 1 for guest
+let selectedIndices = [];
+
+// Authoritative Game State (Hosted on Peer 0)
+let state = null;
+
+function createDeck() {
+  const deck = [];
+  let uid = 0;
+  for (const s of SUITS) {
+    for (const r of RANKS) {
+      deck.push({ id: uid++, suit: s, label: r.label, val: r.val });
+    }
+  }
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
+function initGameState() {
+  const deck = createDeck();
+  state = {
+    phase: 'SETUP', // SETUP | PLAYING | GAMEOVER
+    turn: 0,
+    deck: deck,
+    pile: [],
+    burnedCount: 0,
+    sevenActive: false, // Rule 7.1: Only the NEXT card must be <= 7
+    winner: null,
+    log: 'Select 3 cards from your 6 to place face-up on your Palace.',
+    players: [
+      {
+        down: [deck.pop(), deck.pop(), deck.pop()],
+        up: [],
+        hand: [deck.pop(), deck.pop(), deck.pop(), deck.pop(), deck.pop(), deck.pop()],
+        ready: false
+      },
+      {
+        down: [deck.pop(), deck.pop(), deck.pop()],
+        up: [],
+        hand: [deck.pop(), deck.pop(), deck.pop(), deck.pop(), deck.pop(), deck.pop()],
+        ready: false
+      }
+    ]
+  };
+}
+
+// Create a sanitized view for a specific player so hidden cards are NEVER sent over the network
+function getSanitizedStateFor(playerIdx) {
+  const oppIdx = 1 - playerIdx;
+  const me = state.players[playerIdx];
+  const opp = state.players[oppIdx];
+
+  return {
+    phase: state.phase,
+    turn: state.turn,
+    deckCount: state.deck.length,
+    pile: state.pile,
+    burnedCount: state.burnedCount,
+    sevenActive: state.sevenActive,
+    winner: state.winner,
+    log: state.log,
+    me: {
+      downCount: me.down.length,
+      downSlots: me.down.map(c => c !== null), // booleans showing which slots remain
+      up: me.up,
+      hand: me.hand,
+      ready: me.ready
+    },
+    opp: {
+      downSlots: opp.down.map(c => c !== null),
+      // Rule 8: "the other player never sees any of the cards"
+      upCount: opp.up.length,
+      handCount: opp.hand.length,
+      ready: opp.ready
+    }
+  };
+}
+
+function broadcastState() {
+  if (!isHost) return;
+  render(getSanitizedStateFor(0));
+  if (conn && conn.open) {
+    conn.send({ type: 'STATE', payload: getSanitizedStateFor(1) });
+  }
+}
+
+/* ==================== RULE ENGINE (HOST ONLY) ==================== */
+
+function canPlayCard(card) {
+  // Rule 7.2 & 7.3: 2 and 10 can be thrown on ANY card
+  if (card.val === 2 || card.val === 10) return true;
+
+  if (state.pile.length === 0) return true;
+
+  const topCard = state.pile[state.pile.length - 1];
+
+  // Rule 7.2: On top of a 2, any card can be played
+  if (topCard.val === 2) return true;
+
+  // Rule 7.1: If 7 was just played, must play 7 or lower (only for this next turn)
+  if (state.sevenActive) {
+    return card.val <= 7;
+  }
+
+  // Rule 4: Equal or higher than the card on the table
+  return card.val >= topCard.val;
+}
+
+function checkFourOfAKindBurn() {
+  // Rule 5: If 4 cards of the same number are together on top, close/burn them and open fresh
+  if (state.pile.length < 4) return false;
+  const last4 = state.pile.slice(-4);
+  const rank = last4[0].val;
+  return last4.every(c => c.val === rank);
+}
+
+function drawUpToThree(pIdx) {
+  // Rule 3: Keep minimum 3 cards in hand until deck runs out
+  const p = state.players[pIdx];
+  while (p.hand.length < 3 && state.deck.length > 0) {
+    p.hand.push(state.deck.pop());
+  }
+}
+
+// Rule 8: When deck is finished and hand is empty, automatically move the 3 top cards into player's hand
+function checkPromoteTopCards(pIdx) {
+  const p = state.players[pIdx];
+  if (state.deck.length === 0 && p.hand.length === 0 && p.up.length > 0) {
+    p.hand = [...p.up];
+    p.up = [];
+    state.log = `Player ${pIdx + 1} picked up their 3 top Palace cards!`;
+  }
+}
+
+function checkWinCondition(pIdx) {
+  const p = state.players[pIdx];
+  const hasDown = p.down.some(c => c !== null);
+  if (state.deck.length === 0 && p.hand.length === 0 && p.up.length === 0 && !hasDown) {
+    state.phase = 'GAMEOVER';
+    state.winner = pIdx;
+    state.log = `Player ${pIdx + 1} cleared all cards and WINS!`;
+    return true;
+  }
+  return false;
+}
+
+function determineStartingPlayer() {
+  // Rule 4: Lowest card starts the game (excluding 2/10 specials unless that's all they hold, or strict lowest rank 3..A)
+  let lowestVal = 99;
+  let starter = 0;
+
+  for (let pIdx = 0; pIdx < 2; pIdx++) {
+    for (const c of state.players[pIdx].hand) {
+      // Standard palace lowest card search (3 is lowest, 2 is special; if only 2s, 2 counts)
+      const effectiveVal = c.val === 2 ? 15 : c.val;
+      if (effectiveVal < lowestVal) {
+        lowestVal = effectiveVal;
+        starter = pIdx;
+      }
+    }
+  }
+  state.turn = starter;
+  state.log = `Player ${starter + 1} has the lowest card and starts!`;
+}
+
+function handleAction(pIdx, action) {
+  if (!isHost) return;
+
+  if (action.type === 'RESTART') {
+    initGameState();
+    broadcastState();
+    return;
+  }
+
+  // SETUP PHASE: Choose 3 cards from 6 to put on top of the 3 blind cards
+  if (state.phase === 'SETUP' && action.type === 'SETUP_PICK') {
+    const p = state.players[pIdx];
+    if (p.ready || action.indices.length !== 3) return;
+
+    const sortedIdx = [...action.indices].sort((a, b) => b - a);
+    for (const idx of sortedIdx) {
+      p.up.push(p.hand.splice(idx, 1)[0]);
+    }
+    p.ready = true;
+
+    if (state.players[0].ready && state.players[1].ready) {
+      state.phase = 'PLAYING';
+      determineStartingPlayer();
+    } else {
+      state.log = `Player ${pIdx + 1} locked in their Palace. Waiting for other player...`;
+    }
+    broadcastState();
+    return;
+  }
+
+  if (state.phase !== 'PLAYING' || state.turn !== pIdx) return;
+  const p = state.players[pIdx];
+
+  // ACTION: TAKE PILE (Rule 6: Mandatory if unable to play, or optional whenever you want)
+  if (action.type === 'TAKE_PILE') {
+    if (state.pile.length === 0) return;
+    p.hand.push(...state.pile);
+    state.pile = [];
+    state.sevenActive = false;
+    state.turn = 1 - pIdx;
+    state.log = `Player ${pIdx + 1} took the table pile! Player ${state.turn + 1}'s turn.`;
+    broadcastState();
+    return;
+  }
+
+  // ACTION: PLAY FROM HAND (includes promoted Top 3 Palace cards)
+  if (action.type === 'PLAY_HAND') {
+    const indices = [...action.indices].sort((a, b) => b - a);
+    if (indices.length === 0) return;
+
+    const chosenCards = indices.map(i => p.hand[i]);
+    const firstVal = chosenCards[0].val;
+
+    // Rule 4: Multiple cards allowed ONLY if same number
+    if (!chosenCards.every(c => c.val === firstVal)) return;
+    if (!canPlayCard(chosenCards[0])) return;
+
+    // Remove from hand and place on pile
+    for (const idx of indices) {
+      state.pile.push(p.hand.splice(idx, 1)[0]);
+    }
+
+    // Reset sevenActive since this next card satisfied it
+    state.sevenActive = false;
+
+    // Draw back up to 3 if deck remains
+    drawUpToThree(pIdx);
+
+    // Check Rule 7.3 (10 burns pile) or Rule 5 (4 of a kind burns pile)
+    if (firstVal === 10 || checkFourOfAKindBurn()) {
+      state.burnedCount += state.pile.length;
+      state.pile = [];
+      checkPromoteTopCards(pIdx);
+      if (!checkWinCondition(pIdx)) {
+        state.log = firstVal === 10
+          ? `Player ${pIdx + 1} threw a 10! Pile burned — play again!`
+          : `Four ${chosenCards[0].label}s in a row! Pile closed — play again!`;
+      }
+      broadcastState();
+      return;
+    }
+
+    // Rule 7.1: 7 forces next card to be <= 7
+    if (firstVal === 7) {
+      state.sevenActive = true;
+    }
+
+    checkPromoteTopCards(pIdx);
+    if (!checkWinCondition(pIdx)) {
+      state.turn = 1 - pIdx;
+      state.log = firstVal === 7
+        ? `Player ${pIdx + 1} played a 7! Next card must be 7 or lower.`
+        : firstVal === 2
+        ? `Player ${pIdx + 1} played a 2 (Reset)! Any card can follow.`
+        : `Player ${pIdx + 1} played ${chosenCards.length}x ${chosenCards[0].label}.`;
+    }
+    broadcastState();
+    return;
+  }
+
+  // ACTION: PLAY BLIND BOTTOM CARD (Rule 8)
+  if (action.type === 'PLAY_BLIND') {
+    // Only allowed when deck is empty, hand is empty, and top 3 are finished
+    if (state.deck.length > 0 || p.hand.length > 0 || p.up.length > 0) return;
+    const slot = action.slot;
+    const card = p.down[slot];
+    if (!card) return;
+
+    p.down[slot] = null; // Reveal and remove from blind slot
+
+    if (canPlayCard(card)) {
+      state.pile.push(card);
+      state.sevenActive = false;
+
+      if (card.val === 10 || checkFourOfAKindBurn()) {
+        state.burnedCount += state.pile.length;
+        state.pile = [];
+        if (!checkWinCondition(pIdx)) {
+          state.log = `Blind flip was ${card.label}! Pile burned — Player ${pIdx + 1} goes again!`;
+        }
+        broadcastState();
+        return;
+      }
+
+      if (card.val === 7) state.sevenActive = true;
+
+      if (!checkWinCondition(pIdx)) {
+        state.turn = 1 - pIdx;
+        state.log = `Blind flip was ${card.label} — playable! Player ${state.turn + 1}'s turn.`;
+      }
+    } else {
+      // Rule 8: If not able to play, take the flipped card AND the table pile into hand
+      state.pile.push(card);
+      p.hand.push(...state.pile);
+      state.pile = [];
+      state.sevenActive = false;
+      state.turn = 1 - pIdx;
+      state.log = `Blind flip was ${card.label} — couldn't beat the table! Player ${pIdx + 1} takes the pile.`;
+    }
+    broadcastState();
+  }
+}
+
+/* ==================== UI RENDERING ==================== */
+
+function makeCardEl(card, isSelected = false, badgeText = '') {
+  const el = document.createElement('div');
+  const isRed = card.suit === '♥' || card.suit === '♦';
+  el.className = `card ${isRed ? 'red' : ''} ${isSelected ? 'selected' : ''}`;
+  el.innerHTML = `
+    <div>${card.label}${card.suit}</div>
+    <div class="center-suit">${card.suit}</div>
+    <div class="bot">${card.label}${card.suit}</div>
+    ${badgeText ? `<div class="badge">${badgeText}</div>` : ''}
+  `;
+  return el;
+}
+
+function render(view) {
+  document.getElementById('lobby').style.display = 'none';
+  document.getElementById('game').style.display = 'flex';
+
+  // Status Bar
+  const isMyTurn = view.turn === myId;
+  let statusText = view.log;
+  if (view.phase === 'PLAYING') {
+    statusText += isMyTurn ? ' — [YOUR TURN]' : ' — [OPPONENT TURN]';
+  }
+  document.getElementById('status-bar').textContent = statusText;
+
+  // Deck & Burn counts
+  document.getElementById('deck-count').textContent = view.deckCount;
+  document.getElementById('deck-visual').style.visibility = view.deckCount > 0 ? 'visible' : 'hidden';
+  document.getElementById('pile-count').textContent = view.pile.length;
+  document.getElementById('burn-visual').textContent = `Burned: ${view.burnedCount}`;
+
+  // Table Pile
+  const pileDiv = document.getElementById('table-pile');
+  pileDiv.innerHTML = '';
+  if (view.pile.length === 0) {
+    pileDiv.innerHTML = `<div class="empty-slot">Empty<br>(Any Card)</div>`;
+  } else {
+    const top = view.pile[view.pile.length - 1];
+    const badge = view.sevenActive ? '≤ 7 ONLY' : (top.val === 2 ? 'ANY' : '');
+    const cEl = makeCardEl(top, false, badge);
+    cEl.classList.add('disabled');
+    pileDiv.appendChild(cEl);
+  }
+
+  // Opponent Hand (Face Down)
+  document.getElementById('opp-hand-count').textContent = view.opp.handCount;
+  const oppHandDiv = document.getElementById('opp-hand');
+  oppHandDiv.innerHTML = '';
+  for (let i = 0; i < view.opp.handCount; i++) {
+    const back = document.createElement('div');
+    back.className = 'card back disabled';
+    oppHandDiv.appendChild(back);
+  }
+
+  // Opponent Palace (Completely hidden to you per Rule 8)
+  const oppPalaceDiv = document.getElementById('opp-palace');
+  oppPalaceDiv.innerHTML = '';
+  for (let i = 0; i < 3; i++) {
+    const slot = document.createElement('div');
+    slot.className = 'palace-slot';
+    if (view.opp.downSlots[i]) {
+      const b1 = document.createElement('div');
+      b1.className = 'card back disabled';
+      slot.appendChild(b1);
+    }
+    if (i < view.opp.upCount) {
+      const b2 = document.createElement('div');
+      b2.className = 'card back disabled top-card';
+      slot.appendChild(b2);
+    }
+    oppPalaceDiv.appendChild(slot);
+  }
+
+  // My Palace (3 Blind Bottom + 3 Face-Up Top)
+  const myPalaceDiv = document.getElementById('my-palace');
+  myPalaceDiv.innerHTML = '';
+  const canPickBlind = view.phase === 'PLAYING' && isMyTurn && view.deckCount === 0 && view.me.hand.length === 0 && view.me.up.length === 0;
+
+  for (let i = 0; i < 3; i++) {
+    const slot = document.createElement('div');
+    slot.className = 'palace-slot';
+
+    if (view.me.downSlots[i]) {
+      const downCard = document.createElement('div');
+      downCard.className = `card back ${canPickBlind ? '' : 'disabled'}`;
+      if (canPickBlind) {
+        downCard.title = 'Click to randomly flip and play this blind card';
+        downCard.onclick = () => sendAction({ type: 'PLAY_BLIND', slot: i });
+      }
+      slot.appendChild(downCard);
+    }
+
+    if (view.me.up[i]) {
+      const upCard = makeCardEl(view.me.up[i], false, 'TOP');
+      upCard.classList.add('top-card', 'disabled');
+      slot.appendChild(upCard);
+    }
+    myPalaceDiv.appendChild(slot);
+  }
+
+  // My Hand
+  const myHandDiv = document.getElementById('my-hand');
+  myHandDiv.innerHTML = '';
+  view.me.hand.forEach((card, idx) => {
+    const isSel = selectedIndices.includes(idx);
+    const cEl = makeCardEl(card, isSel);
+    cEl.onclick = () => {
+      if (view.phase === 'SETUP' && !view.me.ready) {
+        toggleSelect(idx, 3, false);
+        render(view);
+      } else if (view.phase === 'PLAYING' && isMyTurn) {
+        toggleSelect(idx, 4, true, view.me.hand);
+        render(view);
+      }
+    };
+    myHandDiv.appendChild(cEl);
+  });
+
+  // Action Buttons
+  const btnSetup = document.getElementById('btn-confirm-setup');
+  const btnPlay = document.getElementById('btn-play');
+  const btnTake = document.getElementById('btn-take');
+  const btnRestart = document.getElementById('btn-restart');
+
+  btnSetup.style.display = (view.phase === 'SETUP' && !view.me.ready) ? 'inline-block' : 'none';
+  btnSetup.disabled = selectedIndices.length !== 3;
+
+  btnPlay.style.display = (view.phase === 'PLAYING' && isMyTurn && view.me.hand.length > 0) ? 'inline-block' : 'none';
+  btnPlay.disabled = selectedIndices.length === 0;
+
+  btnTake.style.display = (view.phase === 'PLAYING' && isMyTurn && view.pile.length > 0) ? 'inline-block' : 'none';
+  btnRestart.style.display = (view.phase === 'GAMEOVER' && isHost) ? 'inline-block' : 'none';
+}
+
+function toggleSelect(idx, maxCount, mustMatchRank, hand = []) {
+  const pos = selectedIndices.indexOf(idx);
+  if (pos !== -1) {
+    selectedIndices.splice(pos, 1);
+    return;
+  }
+  if (mustMatchRank && selectedIndices.length > 0) {
+    const firstRank = hand[selectedIndices[0]].val;
+    if (hand[idx].val !== firstRank) {
+      selectedIndices = [idx]; // Switch selection to the new rank
+      return;
+    }
+  }
+  if (selectedIndices.length < maxCount) {
+    selectedIndices.push(idx);
+  }
+}
+
+function sendAction(action) {
+  selectedIndices = [];
+  if (isHost) {
+    handleAction(0, action);
+  } else if (conn && conn.open) {
+    conn.send({ type: 'ACTION', payload: action });
+  }
+}
+
+/* ==================== PEERJS NETWORKING ==================== */
+
+document.getElementById('btn-host').onclick = () => {
+  isHost = true;
+  myId = 0;
+  document.getElementById('btn-host').disabled = true;
+  document.getElementById('host-info').style.display = 'block';
+
+  peer = new Peer();
+  peer.on('open', id => {
+    document.getElementById('room-display').textContent = id;
+  });
+
+  peer.on('connection', connection => {
+    if (conn) { connection.close(); return; } // Strict 1v1 private room
+    conn = connection;
+    conn.on('open', () => {
+      initGameState();
+      broadcastState();
+    });
+    conn.on('data', msg => {
+      if (msg.type === 'ACTION') handleAction(1, msg.payload);
+    });
+    conn.on('close', () => alert('Opponent disconnected.'));
+  });
+};
+
+document.getElementById('btn-join').onclick = () => {
+  const hostId = document.getElementById('join-id').value.trim();
+  if (!hostId) return;
+
+  isHost = false;
+  myId = 1;
+  document.getElementById('lobby-msg').textContent = 'Connecting to host...';
+
+  peer = new Peer();
+  peer.on('open', () => {
+    conn = peer.connect(hostId);
+    conn.on('data', msg => {
+      if (msg.type === 'STATE') render(msg.payload);
+    });
+    conn.on('close', () => alert('Host disconnected.'));
+  });
+  peer.on('error', err => {
+    document.getElementById('lobby-msg').textContent = 'Connection failed: ' + err.type;
+  });
+};
+
+document.getElementById('btn-confirm-setup').onclick = () => {
+  sendAction({ type: 'SETUP_PICK', indices: [...selectedIndices] });
+};
+
+document.getElementById('btn-play').onclick = () => {
+  sendAction({ type: 'PLAY_HAND', indices: [...selectedIndices] });
+};
+
+document.getElementById('btn-take').onclick = () => {
+  sendAction({ type: 'TAKE_PILE' });
+};
+
+document.getElementById('btn-restart').onclick = () => {
+  sendAction({ type: 'RESTART' });
+};
+</script>
+</body>
+</html>
